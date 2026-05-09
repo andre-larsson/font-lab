@@ -72,6 +72,11 @@ function App() {
   const [fontChoice, setFontChoice] = useState(SYSTEM_FONT_STACKS[0].value)
   const [customFamily, setCustomFamily] = useState('"Aptos", system-ui, sans-serif')
   const [uploadedFonts, setUploadedFonts] = useState([])
+  const [loadedLocalFonts, setLoadedLocalFonts] = useState([])
+  const [availableLocalFonts, setAvailableLocalFonts] = useState([])
+  const [localFontSearch, setLocalFontSearch] = useState('')
+  const [localFontStatus, setLocalFontStatus] = useState('Installed font scan has not run')
+  const [isScanningFonts, setIsScanningFonts] = useState(false)
   const [uploadStatus, setUploadStatus] = useState('No local font loaded')
   const [sampleKey, setSampleKey] = useState('headline')
   const [previewText, setPreviewText] = useState(SAMPLE_TEXTS.headline)
@@ -88,14 +93,61 @@ function App() {
   const [backgroundColor, setBackgroundColor] = useState('#f5f0e4')
   const [variationSettings, setVariationSettings] = useState('')
   const [copied, setCopied] = useState(false)
+  const canScanLocalFonts = typeof window !== 'undefined' && 'queryLocalFonts' in window
+  const canLoadLocalFont = typeof window !== 'undefined' && 'FontFace' in window
+  const canCopy = typeof navigator !== 'undefined' && 'clipboard' in navigator
 
   const fontOptions = useMemo(
     () => [
+      ...loadedLocalFonts.map((font) => ({ ...font, group: 'Installed' })),
       ...uploadedFonts.map((font) => ({ ...font, group: 'Uploaded' })),
       ...SYSTEM_FONT_STACKS.map((font) => ({ ...font, group: 'System' })),
     ],
-    [uploadedFonts],
+    [loadedLocalFonts, uploadedFonts],
   )
+
+  const filteredLocalFonts = useMemo(() => {
+    const query = localFontSearch.trim().toLowerCase()
+    const matches = query
+      ? availableLocalFonts.filter((font) =>
+          [font.family, font.fullName, font.postscriptName, font.style]
+            .join(' ')
+            .toLowerCase()
+            .includes(query),
+        )
+      : availableLocalFonts
+
+    return matches.slice(0, 60)
+  }, [availableLocalFonts, localFontSearch])
+
+  const localFontResultCount = useMemo(() => {
+    const query = localFontSearch.trim().toLowerCase()
+    if (!query) return availableLocalFonts.length
+
+    return availableLocalFonts.filter((font) =>
+      [font.family, font.fullName, font.postscriptName, font.style]
+        .join(' ')
+        .toLowerCase()
+        .includes(query),
+    ).length
+  }, [availableLocalFonts, localFontSearch])
+
+  const selectedLocalFontIds = useMemo(
+    () => new Set(loadedLocalFonts.map((font) => font.sourceId)),
+    [loadedLocalFonts],
+  )
+  const localFontStatusText = canScanLocalFonts
+    ? localFontStatus
+    : 'Installed font scan is not supported in this browser'
+  const localFontScanLabel = isScanningFonts
+    ? 'Scanning...'
+    : availableLocalFonts.length > 0
+      ? 'Rescan installed fonts'
+      : 'Scan installed fonts'
+  const localFontResultSummary =
+    localFontResultCount > filteredLocalFonts.length
+      ? `Showing ${filteredLocalFonts.length} of ${localFontResultCount}`
+      : `${localFontResultCount} found`
 
   const activeFontFamily =
     fontChoice === 'custom' ? customFamily.trim() || 'system-ui, sans-serif' : fontChoice
@@ -183,8 +235,84 @@ function App() {
     }
   }
 
+  async function scanLocalFonts() {
+    if (!canScanLocalFonts) {
+      setLocalFontStatus('Installed font scan is not supported in this browser')
+      return
+    }
+
+    setIsScanningFonts(true)
+    setLocalFontStatus('Waiting for browser permission')
+
+    try {
+      const fonts = await window.queryLocalFonts()
+      const normalizedFonts = fonts
+        .map((font, index) => ({
+          id: `${font.postscriptName || font.fullName || font.family}-${index}`,
+          family: font.family || 'Unknown family',
+          fullName: font.fullName || font.family || 'Unknown font',
+          postscriptName: font.postscriptName || '',
+          style: font.style || 'Regular',
+          fontData: font,
+        }))
+        .sort((first, second) =>
+          `${first.family} ${first.fullName} ${first.style}`.localeCompare(
+            `${second.family} ${second.fullName} ${second.style}`,
+          ),
+        )
+
+      setAvailableLocalFonts(normalizedFonts)
+      setLocalFontSearch('')
+      setLocalFontStatus(`${normalizedFonts.length} installed fonts available`)
+    } catch (error) {
+      if (error?.name === 'NotAllowedError') {
+        setLocalFontStatus('Permission denied for installed font scanning')
+      } else if (error?.name === 'SecurityError') {
+        setLocalFontStatus('Installed font scanning requires a secure page')
+      } else {
+        setLocalFontStatus('Could not scan installed fonts')
+      }
+    } finally {
+      setIsScanningFonts(false)
+    }
+  }
+
+  async function selectLocalFont(font) {
+    if (!canLoadLocalFont) {
+      const fallbackValue = `${quoteFamilyName(font.family)}, system-ui, sans-serif`
+      setFontChoice(fallbackValue)
+      setLocalFontStatus(`${font.fullName} selected by family name`)
+      return
+    }
+
+    try {
+      const blob = await font.fontData.blob()
+      const familyName = `Font Lab Local ${font.id}`
+      const face = new FontFace(familyName, await blob.arrayBuffer())
+
+      await face.load()
+      document.fonts.add(face)
+
+      const value = quoteFamilyName(familyName)
+      setLoadedLocalFonts((current) => [
+        {
+          label: font.fullName,
+          value,
+          sourceId: font.id,
+        },
+        ...current.filter((item) => item.sourceId !== font.id),
+      ])
+      setFontChoice(value)
+      setLocalFontStatus(`${font.fullName} loaded for this session`)
+    } catch {
+      const fallbackValue = `${quoteFamilyName(font.family)}, system-ui, sans-serif`
+      setFontChoice(fallbackValue)
+      setLocalFontStatus(`${font.fullName} selected by family name`)
+    }
+  }
+
   async function copyCss() {
-    if (!navigator.clipboard) return
+    if (!canCopy) return
     await navigator.clipboard.writeText(cssOutput)
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1400)
@@ -238,6 +366,59 @@ function App() {
             />
           </label>
           <p className="status-line">{uploadStatus}</p>
+
+          <div className="scan-panel">
+            <button
+              type="button"
+              disabled={!canScanLocalFonts || isScanningFonts}
+              title={
+                canScanLocalFonts
+                  ? 'Browser permission is required'
+                  : 'Use Chrome or Edge on desktop for installed font scanning'
+              }
+              onClick={scanLocalFonts}
+            >
+              {localFontScanLabel}
+            </button>
+            <p className={canScanLocalFonts ? 'status-line' : 'status-line muted'} role="status">
+              {localFontStatusText}
+            </p>
+
+            {availableLocalFonts.length > 0 && (
+              <>
+                <label className="field" htmlFor="local-font-search">
+                  <span>Search installed</span>
+                  <input
+                    id="local-font-search"
+                    type="search"
+                    value={localFontSearch}
+                    onChange={(event) => setLocalFontSearch(event.target.value)}
+                  />
+                </label>
+                <div className="font-results" aria-label="Installed font results">
+                  <p className="result-count">{localFontResultSummary}</p>
+                  {filteredLocalFonts.map((font) => (
+                    <button
+                      key={font.id}
+                      type="button"
+                      className="font-result"
+                      onClick={() => selectLocalFont(font)}
+                      style={{ fontFamily: `${quoteFamilyName(font.family)}, system-ui, sans-serif` }}
+                    >
+                      <span>
+                        <strong>{font.family}</strong>
+                        <small>{font.fullName}</small>
+                      </span>
+                      <em>{selectedLocalFontIds.has(font.id) ? 'Loaded' : font.style}</em>
+                    </button>
+                  ))}
+                  {filteredLocalFonts.length === 0 && (
+                    <p className="status-line">No installed fonts match this search</p>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </section>
 
         <section className="panel">

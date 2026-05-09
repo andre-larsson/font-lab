@@ -81,6 +81,11 @@ button:hover {
   background: #4d493a;
 }
 
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -106,6 +111,7 @@ textarea:focus-visible {
 }
 
 .field input[type='text'],
+.field input[type='search'],
 .field select,
 .field textarea,
 .value-field input {
@@ -161,6 +167,80 @@ textarea:focus-visible {
   color: #736b5a;
   font-size: 0.78rem;
   font-weight: 700;
+}
+
+.status-line.muted {
+  color: #8b8270;
+}
+
+.scan-panel {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.scan-panel > button {
+  justify-self: start;
+}
+
+.font-results {
+  display: grid;
+  gap: 7px;
+  overflow: auto;
+  max-height: 320px;
+  padding: 8px;
+  border: 1px solid #c8bea7;
+  border-radius: 8px;
+  background: rgba(255, 250, 240, 0.66);
+}
+
+.result-count {
+  color: #736b5a;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.font-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 10px;
+  color: #29271f;
+  text-align: left;
+  background: #fffaf0;
+}
+
+.font-result:hover {
+  background: #f2e7ce;
+}
+
+.font-result span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.font-result strong,
+.font-result small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-result small {
+  color: #6f6655;
+  font-size: 0.76rem;
+}
+
+.font-result em {
+  color: #6d3228;
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 900;
+  text-transform: uppercase;
 }
 
 .sample-tabs,
